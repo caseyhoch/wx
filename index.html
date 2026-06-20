@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NWS Weather Pro</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b1220">
+<style>
+:root{--bg:#0b1220;--card:#162033;--text:#eef2ff}
+@media (prefers-color-scheme: light){
+:root{--bg:#eef4ff;--card:#ffffff;--text:#111827}
+}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,Arial}
+.wrap{max-width:1024px;margin:auto;padding:16px}
+.phone{max-width:430px;margin:auto;background:var(--card);border-radius:30px;padding:16px}
+.card{background:rgba(255,255,255,.06);padding:12px;border-radius:16px;margin:12px 0}
+.forecast{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.day{padding:10px;border-radius:12px;background:rgba(255,255,255,.06);text-align:center}
+img{max-width:100%}
+button,select{padding:10px;border-radius:10px}
+#status{font-size:.85rem;opacity:.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="phone">
+<h2>Weather Pro</h2>
+<select id="location">
+<option value="43.1735,-70.8899">Dover, NH</option>
+<option value="43.2081,-71.5376">Concord, NH</option>
+<option value="44.3870,-69.9667">Readfield, ME</option>
+</select>
+<div id="status"></div>
+<div id="current" class="card">Loading...</div>
+<div class="card">
+<h3>3-Day Forecast</h3>
+<div id="forecast" class="forecast"></div>
+</div>
+<div class="card">
+<h3>Radar</h3>
+<iframe title="radar" width="100%" height="250" src="https://radar.weather.gov/" loading="lazy"></iframe>
+</div>
+</div>
+</div>
+
+<script>
+async function getJson(u){const r=await fetch(u); if(!r.ok) throw new Error(); return r.json();}
+
+async function loadWeather(){
+try{
+const [lat,lon]=locationSel.value.split(',');
+const point=await getJson(`https://api.weather.gov/points/${lat},${lon}`);
+const stations=await getJson(point.properties.observationStations);
+const obs=await getJson(stations.features[0].id + '/observations/latest');
+const forecast=await getJson(point.properties.forecast);
+
+const p=obs.properties;
+const temp=p.temperature.value==null?'N/A':(p.temperature.value*9/5+32).toFixed(0)+'°F';
+const wind=p.windSpeed.value==null?'N/A':(p.windSpeed.value*0.621371).toFixed(0)+' mph';
+const hum=p.relativeHumidity.value?Math.round(p.relativeHumidity.value)+'%':'N/A';
+
+let precip24='Unavailable';
+try{
+ const grid=await getJson(point.properties.forecastGridData);
+ const vals=grid.properties.quantitativePrecipitation.values.slice(0,24);
+ let total=0;
+ vals.forEach(v=>{if(v.value) total+=v.value;});
+ precip24=(total/25.4).toFixed(2)+' in';
+}catch(e){}
+
+current.innerHTML=`
+<h3>${p.textDescription||''}</h3>
+<img src="${forecast.properties.periods[0].icon}" alt="icon">
+<p><b>Temperature:</b> ${temp}</p>
+<p><b>Wind:</b> ${wind}</p>
+<p><b>Humidity:</b> ${hum}</p>
+<p><b>Sky Cover:</b> ${p.textDescription||'N/A'}</p>
+<p><b>24h Precipitation:</b> ${precip24}</p>`;
+
+let html='';
+for(let i=0;i<6;i+=2){
+ const d=forecast.properties.periods[i];
+ const n=forecast.properties.periods[i+1];
+ html+=`<div class="day">
+ <img src="${d.icon}">
+ <div><b>${d.name}</b></div>
+ <div>High ${d.temperature}°F</div>
+ <div>Low ${n?n.temperature:'--'}°F</div>
+ <small>${d.shortForecast}</small>
+ </div>`;
+}
+forecastDiv.innerHTML=html;
+
+status.textContent='Updated: '+new Date().toLocaleString();
+}catch(e){
+current.innerHTML='Weather data temporarily unavailable.';
+}
+}
+
+const locationSel=document.getElementById('location');
+const current=document.getElementById('current');
+const forecastDiv=document.getElementById('forecast');
+const status=document.getElementById('status');
+
+locationSel.addEventListener('change',loadWeather);
+loadWeather();
+setInterval(loadWeather,600000);
+
+if('serviceWorker' in navigator){
+navigator.serviceWorker.register('./sw.js');
+}
+</script>
+</body>
+</html>
